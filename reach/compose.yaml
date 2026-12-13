@@ -1,0 +1,57 @@
+# Q1 reach scan. One project per lane, scc-j-reach-<SCC_LANE> (lane
+# ids l0, l1, ... and prep). Pattern and images of ledger/compose.yaml: pinned,
+# before-fix and fix servers with X's server flags and ulimits core 1; runner image
+# scc-match-runner sharing the pinned server's network. No host ports.
+# The prep project starts the pinned server only (runner --no-deps).
+name: scc-j-reach-${SCC_LANE:-l0}
+
+x-db: &db
+  environment:
+    POSTGRES_PASSWORD: postgis
+  command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+  shm_size: 256mb
+  ulimits:
+    core: 1
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h localhost -U postgres -d postgres"]
+    interval: 2s
+    timeout: 5s
+    retries: 90
+
+services:
+  pinned:   # PostgreSQL 18.6, PostGIS 3.6.4, GEOS 3.14.1
+    <<: *db
+    container_name: scc-j-reach-${SCC_LANE:-l0}-pinned
+    image: postgis/postgis@sha256:4a43e3c3e5d55b9208240fc71db543b79c638766280c625a425bd0a2390989c4
+  before:   # GEOS rebuilt at fc3eca90 (parent of GEOS PR #1590)
+    <<: *db
+    container_name: scc-j-reach-${SCC_LANE:-l0}-before
+    image: tavs-geos:before-fc3eca90
+  fix:      # GEOS rebuilt at 2c8e04fa (merge of GEOS PR #1590)
+    <<: *db
+    container_name: scc-j-reach-${SCC_LANE:-l0}-fix
+    image: tavs-geos:fix-2c8e04fa
+
+  runner:
+    image: scc-match-runner
+    network_mode: "service:pinned"
+    depends_on:
+      pinned: {condition: service_healthy}
+      before: {condition: service_healthy}
+      fix: {condition: service_healthy}
+    working_dir: /reach
+    environment:
+      PGPASSWORD: postgis
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      PYTHONPATH: /ledger
+      SCC_X: /x
+      SCC_BEFORE_HOST: before
+      SCC_FIX_HOST: fix
+    volumes:
+      - ${SCC_LEDGER_DIR}:/ledger:ro
+      - .:/reach:ro
+      - ${SCC_CORPUS_CODE}:/corpus:ro
+      - ${SCC_CDATA}:/cdata:ro
+      - ${SCC_X_DIR}:/x:ro
+      - ${SCC_OUT_DIR}:/out

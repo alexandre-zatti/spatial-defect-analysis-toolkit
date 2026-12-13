@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+# output folders and generated files
+out/
+data/
+runs/
+work/
+logs/
+*.log
+*.DONE
+DONE
+STOP
+e3/e3_lane_measures.csv

@@ -1,0 +1,7 @@
+# Python 3.14. Versions as pinned in match/Dockerfile (the scc-match-runner image that every
+# container step uses); the same pins as the TAVS experiment (package tavs) the components import.
+numpy==2.5.4
+psycopg[binary]==3.3.6
+scipy==1.18.1
+shapely==2.2.0
+tzdata==2026.5

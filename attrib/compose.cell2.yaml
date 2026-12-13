@@ -1,0 +1,59 @@
+# Q2 cell 2 (X's consistency properties on cell 3's tables) and the Spatter record extraction: one
+# project per lane, scc-j-q2-c2-<SCC_LANE>. Images and server flags of pairs/compose.yaml
+# (pinned, before-fix, fix; ulimits core 1 added as in the other harnesses); the runner
+# reuses scc-match-runner and shares pinned's network namespace; before and fix are reached by
+# service name on the project's private network. No host ports. The comparison's pairs, match and
+# q2 code are mounted read-only and run unchanged; X is the frozen copy (cell1/x).
+name: scc-j-q2-c2-${SCC_LANE:-l0}
+
+x-db: &db
+  environment:
+    POSTGRES_PASSWORD: postgis
+  command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+  shm_size: 256mb
+  pull_policy: never
+  ulimits:
+    core: 1
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h localhost -U postgres -d postgres"]
+    interval: 2s
+    timeout: 5s
+    retries: 90
+
+services:
+  pinned:   # PostgreSQL 18.6, PostGIS 3.6.4, GEOS 3.14.1
+    <<: *db
+    container_name: scc-j-q2-c2-${SCC_LANE:-l0}-pinned
+    image: postgis/postgis@sha256:4a43e3c3e5d55b9208240fc71db543b79c638766280c625a425bd0a2390989c4
+  before:   # GEOS rebuilt at fc3eca90 (parent of GEOS PR #1590)
+    <<: *db
+    container_name: scc-j-q2-c2-${SCC_LANE:-l0}-before
+    image: tavs-geos:before-fc3eca90
+  fix:      # GEOS rebuilt at 2c8e04fa (merge of GEOS PR #1590)
+    <<: *db
+    container_name: scc-j-q2-c2-${SCC_LANE:-l0}-fix
+    image: tavs-geos:fix-2c8e04fa
+
+  runner:
+    image: scc-match-runner
+    pull_policy: never
+    network_mode: "service:pinned"
+    depends_on:
+      pinned: {condition: service_healthy}
+    working_dir: /pairs
+    environment:
+      PGPASSWORD: postgis
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      PYTHONPATH: /pairs:/match:/cq2
+      SCC_X: /x
+      SCC_BEFORE_HOST: before
+      SCC_FIX_HOST: fix
+    volumes:
+      - ${SCC_PAIRS_DIR}:/pairs:ro
+      - ${SCC_MATCH_DIR}:/match:ro
+      - ${SCC_CMPQ2_DIR}:/cq2:ro
+      - ${SCC_Q2_CODE}:/q2:ro
+      - ${SCC_X_DIR}:/x:ro
+      - ${SCC_RUN_ROOT}:/runs:ro
+      - ${SCC_OUT_DIR}:/out

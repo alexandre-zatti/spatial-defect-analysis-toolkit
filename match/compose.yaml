@@ -1,0 +1,48 @@
+# Matching rules and controls for the Spatter comparison. Project scc-match; no host ports.
+# The matcher shares the network namespace of `pinned`, so X's unchanged Target (127.0.0.1)
+# reaches the pinned server.
+name: scc-match
+
+x-db: &db
+  environment:
+    POSTGRES_PASSWORD: postgis
+  # same server flags as X/compose.yaml
+  command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+  shm_size: 256mb
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h localhost -U postgres -d postgres"]
+    interval: 2s
+    timeout: 5s
+    retries: 90
+
+services:
+  pinned:   # PostgreSQL 18.6, PostGIS 3.6.4, GEOS 3.14.1 (the comparison's target)
+    <<: *db
+    image: postgis/postgis@sha256:4a43e3c3e5d55b9208240fc71db543b79c638766280c625a425bd0a2390989c4
+  before:   # PostGIS 3.7.0dev, GEOS rebuilt at fc3eca90 (parent of GEOS PR #1590)
+    <<: *db
+    image: tavs-geos:before-fc3eca90
+  fix:      # PostGIS 3.7.0dev, GEOS rebuilt at 2c8e04fa (merge of GEOS PR #1590)
+    <<: *db
+    image: tavs-geos:fix-2c8e04fa
+
+  matcher:
+    build: .
+    image: scc-match-runner
+    network_mode: "service:pinned"
+    depends_on:
+      pinned: {condition: service_healthy}
+      before: {condition: service_healthy}
+      fix: {condition: service_healthy}
+    environment:
+      PGPASSWORD: postgis
+      PYTHONDONTWRITEBYTECODE: "1"
+      SCC_X: /x
+      SCC_BEFORE_HOST: before
+      SCC_FIX_HOST: fix
+    volumes:
+      - .:/match:ro
+      - ${SCC_X_DIR}:/x:ro
+      - ${SCC_DATA_DIR:?set SCC_DATA_DIR}:/data
+      - ${SCC_RUN_ROOT:?set SCC_RUN_ROOT}:/runs:ro
+      - ${SCC_OUT_DIR:?set SCC_OUT_DIR}:/out
